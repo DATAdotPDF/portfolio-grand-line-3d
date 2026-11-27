@@ -6,13 +6,18 @@
 #   /index.wasm.br    wasm em brotli (o worker.js entrega como /index.wasm)
 #   /music/           trilha tocada pelo navegador (fora do .pck)
 # Uso:  pwsh Web/build.ps1            (a partir da raiz do projeto Godot)
+#        pwsh Web/build.ps1 -PageOnly  (só textos/currículo: mantém o pacote do jogo, ninguém baixa de novo)
 param(
 	[string]$Godot = "D:\Godot\Godot.exe",
 	[int]$PartMB = 20,
 	# Pasta do site (o oficial é Web/public; um teste vai para outra, ex.: public-test).
 	[string]$PublicDir = "public",
 	# Godot com threads (modelos e texturas carregam em segundo plano): o site manda COOP/COEP (_headers).
-	[switch]$Threads
+	[switch]$Threads,
+	# Só textos (Config/portfolio_content.json) e currículo: refaz a página e mantém o jogo já montado
+	# em Web/public. O export do Godot não sai idêntico a cada build, então rodar o build completo
+	# para mudar um texto obrigaria todo visitante a baixar o pacote de novo.
+	[switch]$PageOnly
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
@@ -21,6 +26,8 @@ New-Item -ItemType Directory -Force $public | Out-Null
 if (-not (Test-Path (Join-Path $public "404.html"))) { Copy-Item (Join-Path $PSScriptRoot "public/404.html") $public }
 Set-Location $root
 
+if ($PageOnly -and -not (Test-Path (Join-Path $public "index.pck.parts.json"))) { throw "-PageOnly precisa de um site já montado em $public" }
+if (-not $PageOnly) {
 Write-Host "0/5 Texturas originais dos modelos (o jogo baixa perto do barco: Scripts/HDTextures.gd)"
 python -I Tools\make_web_variants.py --list | Set-Content Builds\hd_models.txt -Encoding utf8
 Remove-Item Builds\HD -Recurse -Force -ErrorAction SilentlyContinue
@@ -39,6 +46,7 @@ foreach ($item in Get-ChildItem $public -Force) {
 	if ($item.Name -notin "404.html", "fonts") { Remove-Item $item.FullName -Recurse -Force -Confirm:$false }
 }
 New-Item -ItemType Directory -Force (Join-Path $public "music"), (Join-Path $public "fonts") | Out-Null
+}
 
 Write-Host "3/5 Cartão de visita (conteúdo de Config/portfolio_content.json)"
 $content = Get-Content Config\portfolio_content.json -Raw -Encoding utf8 | ConvertFrom-Json
@@ -63,6 +71,10 @@ $reader = foreach ($island in $content.islands) {
 $html = Get-Content Builds\Web\index.html -Raw -Encoding utf8
 $html = $html.Replace("<!--STATUS-->", (E $content.status)).Replace("<!--NAME-->", (E $content.name)).Replace("<!--ROLE-->", (E $content.role))
 $html = $html.Replace("<!--TAGLINE-->", (E $content.tagline)).Replace("<!--PITCH-->", (E $content.pitch)).Replace("<!--LINKS-->", $links).Replace("<!--READER-->", ($reader -join "")).Replace("<!--STATS-->", (($content.stats | ForEach-Object { "<div><dt>$(E $_.value)</dt><dd>$(E $_.label)</dd></div>" }) -join ""))
+# Textos do jogo dentro da página (Scripts/PortfolioContent.gd): o JSON fica fora do .pck,
+# então mudar um texto não troca o pacote e quem já visitou não baixa tudo de novo.
+$contentJson = (Get-Content Config\portfolio_content.json -Raw -Encoding utf8).Replace("</", "<\/")
+$html = $html.Replace("</body>", "<script id=""portfolio-content"" type=""application/json"">$contentJson</script>`n</body>")
 Set-Content (Join-Path $public "index.html") $html -Encoding utf8 -NoNewline
 Get-ChildItem Builds\Web -File | Where-Object { $_.Name -notin "index.html", "index.pck", "index.wasm" -and $_.Extension -ne ".tmp" } |
 	ForEach-Object { Copy-Item $_.FullName $public }
@@ -70,6 +82,14 @@ Copy-Item Assets\Fonts\*.ttf, Assets\Fonts\OFL-*.txt (Join-Path $public "fonts")
 Copy-Item Web\cv\Pedro-Ferreira-CV.pdf $public
 # Imagens da página (chalupa 2D do carregamento).
 Copy-Item Web\assets -Destination (Join-Path $public "assets") -Recurse -Force
+
+if ($PageOnly) {
+	$sizeNote = "~{0:N0} MB (~{1:N0} MB no celular)" -f ((Get-Item Builds\Web\index.pck).Length / 1MB), ((Get-Item Builds\WebMobile\index.pck).Length / 1MB)
+	$page = Join-Path $public "index.html"
+	Set-Content $page ((Get-Content $page -Raw -Encoding utf8).Replace("<!--SIZE3D-->", $sizeNote)) -Encoding utf8 -NoNewline
+	Write-Host "Pronto (só página): textos e currículo atualizados, pacote do jogo mantido"
+	return
+}
 
 Write-Host "4/5 pck em partes + wasm brotli (desktop e celular)"
 function Split-Pack([string]$pckPath, [string]$partsDir, [string]$manifestName) {

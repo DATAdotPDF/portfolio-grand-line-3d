@@ -5,7 +5,7 @@ extends CanvasLayer
 ## O barco fica parado enquanto o cartão está aberto; "Voltar ao mar" fecha e chama on_close.
 
 const HudTheme = preload("res://Scripts/UI/HudTheme.gd")
-const CONTENT_PATH := "res://Config/portfolio_content.json"
+const PortfolioContent = preload("res://Scripts/PortfolioContent.gd")
 
 var world: Node3D
 var panel: PanelContainer
@@ -64,9 +64,7 @@ func show_card(kicker: String, title: String, paragraphs: Array, stats: Array, c
 	row.add_theme_constant_override("separation", 8)
 	column.add_child(row)
 	var links: Dictionary = {}
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(CONTENT_PATH))
-	if parsed is Dictionary:
-		links = parsed.get("links", {})
+	links = PortfolioContent.load_content().get("links", {})
 	for entry in [["LinkedIn ↗", "linkedin"], ["GitHub ↗", "github"]]:
 		if links.has(entry[1]):
 			var url: String = links[entry[1]]

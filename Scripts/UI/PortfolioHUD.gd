@@ -21,7 +21,7 @@ signal map_pressed
 signal graphics_pressed(mode: String)
 
 const Icon = preload("res://Scripts/UI/HudIcon.gd")
-const CONTENT_PATH := "res://Config/portfolio_content.json"
+const PortfolioContent = preload("res://Scripts/PortfolioContent.gd")
 const ISLAND_NAMES := ["Sobre", "Experiência", "Formação", "Projetos", "Contato"]
 
 const ABYSS := Color("080f1e")
@@ -129,8 +129,8 @@ func _ready() -> void:
 	layer = 10
 	# "-- touch" na linha de comando simula tela de toque (testes do layout mobile no desktop).
 	touch = DisplayServer.is_touchscreen_available() or "touch" in OS.get_cmdline_user_args()
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(CONTENT_PATH))
-	if parsed is Dictionary:
+	var parsed: Dictionary = PortfolioContent.load_content()
+	if not parsed.is_empty():
 		content = parsed
 	_load_fonts()
 	root = Control.new()
